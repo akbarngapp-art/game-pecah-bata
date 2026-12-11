@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Pecah Bata — Kucing Neon</title>
+<meta name="description" content="Game pecah bata seru: geser papan kucing, pantulkan bola neon, hancurkan semua bata, tangkap power-up!">
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{background:#070708;color:#f2f0eb;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    display:flex;flex-direction:column;align-items:center;min-height:100dvh;overflow:hidden;
+    background:radial-gradient(120% 70% at 50% -10%,#1a1214 0%,#070708 55%)}
+  header{width:min(440px,100vw);padding:14px 18px 6px;display:flex;align-items:flex-end;justify-content:space-between;gap:10px}
+  h1{font-size:21px;font-weight:800;letter-spacing:.2px}
+  h1 .red{color:#ff4655}
+  .sub{font-size:12px;color:#9a958c;margin-top:2px}
+  .hud{display:flex;gap:14px;text-align:right}
+  .hud .lab{font-size:10px;letter-spacing:1.2px;color:#8b867d;text-transform:uppercase}
+  .hud .val{font-size:19px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}
+  #wrap{position:relative;width:min(440px,100vw);flex:1;display:flex;align-items:flex-start;justify-content:center;padding:4px 10px 10px}
+  canvas{display:block;border-radius:18px;background:linear-gradient(180deg,#101014,#0a0a0d);
+    border:1px solid #232329;box-shadow:0 18px 50px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.04);
+    touch-action:none;cursor:pointer}
+  .overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    text-align:center;padding:24px;gap:10px;background:rgba(7,7,8,.72);backdrop-filter:blur(3px);border-radius:18px;
+    opacity:1;transition:opacity .25s}
+  .overlay.hide{opacity:0;pointer-events:none}
+  .overlay .big{font-size:30px;font-weight:900}
+  .overlay p{font-size:14px;color:#c9c4ba;line-height:1.55;max-width:300px}
+  .btn{margin-top:8px;background:#ff4655;color:#fff;border:0;border-radius:999px;padding:13px 34px;
+    font-size:16px;font-weight:800;cursor:pointer;box-shadow:0 8px 24px rgba(255,70,85,.35);transition:transform .12s}
+  .btn:active{transform:scale(.95)}
+  .row{display:flex;gap:8px;justify-content:center}
+  .ghost{background:#1b1b20;color:#f2f0eb;box-shadow:none;border:1px solid #2c2c33}
+  footer{width:min(440px,100vw);padding:0 18px 14px;display:flex;justify-content:space-between;align-items:center;
+    font-size:12px;color:#8b867d}
+  .iconbtn{background:#15151a;border:1px solid #26262e;color:#f2f0eb;border-radius:10px;width:38px;height:34px;
+    font-size:16px;cursor:pointer}
+  .powers{font-size:11.5px;color:#9a958c;line-height:1.5}
+  .powers b{color:#e8e3d8}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Pecah <span class="red">Bata</span> 🐱</h1>
+    <div class="sub">Geser papan · pantulkan bola · hancurkan semua!</div>
+  </div>
+  <div class="hud">
+    <div><div class="lab">Skor</div><div class="val" id="score">0</div></div>
+    <div><div class="lab">Level</div><div class="val" id="level">1</div></div>
+    <div><div class="lab">Nyawa</div><div class="val" id="lives">❤️❤️❤️</div></div>
+  </div>
+</header>
+
+<div id="wrap">
+  <canvas id="cv"></canvas>
+  <div class="overlay" id="ov">
+    <div class="big" id="ovTitle">Pecah Bata 🧱</div>
+    <p id="ovText">Seret jarimu menggerakkan papan kucing. Pantulkan bola neon untuk menghancurkan bata, tangkap power-up yang jatuh, jangan sampai bola lolos ke bawah!</p>
+    <p class="powers"><b>↔ Lebar</b> papan membesar · <b>✦ Bola ×3</b> · <b>🔫 Laser</b> · <b>🐌 Lambat</b> · <b>❤️ Nyawa</b><br>Bata <b style="color:#ffb02e">oranye</b> meledak berantai!</p>
+    <button class="btn" id="playBtn">▶ Main</button>
+    <div class="sub" id="bestLine"></div>
+  </div>
+</div>
+
+<footer>
+  <span id="best">Rekor: 0</span>
+  <span class="row">
+    <button class="iconbtn" id="pauseBtn" title="Jeda">⏸</button>
+    <button class="iconbtn" id="soundBtn" title="Suara">🔊</button>
+  </span>
+</footer>
+
+<script>
+"use strict";
+/* Pecah Bata — Kucing Neon. Game orisinal bergenre brick-breaker klasik,
+   ditulis dari nol untuk profil @mrteonggg_. Bukan salinan kode siapa pun. */
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+const W=420,H=600;let scale=1,dpr=1;
+function resize(){
+  const wrap=document.getElementById('wrap');
+  const aw=Math.min(440,innerWidth)-20, ah=wrap.clientHeight-14;
+  scale=Math.min(aw/W,ah/H); if(scale<=0)scale=aw/W;
+  dpr=Math.min(2,devicePixelRatio||1);
+  cv.style.width=(W*scale)+'px'; cv.style.height=(H*scale)+'px';
+  cv.width=W*scale*dpr; cv.height=H*scale*dpr;
+}
+addEventListener('resize',resize);
+
+const $=id=>document.getElementById(id);
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const rand=(a,b)=>a+Math.random()*(b-a);
+
+/* ---------- audio ---------- */
+let AC=null,muted=false;
+function beep(f,d=.07,type='sine',g=.12,slide=0){
+  if(muted)return;
+  try{
+    AC=AC||new (window.AudioContext||window.webkitAudioContext)();
+    if(AC.state==='suspended')AC.resume();
+    const o=AC.createOscillator(),gn=AC.createGain(),t=AC.currentTime;
+    o.type=type;o.frequency.setValueAtTime(f,t);
+    if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(40,f+slide),t+d);
+    gn.gain.setValueAtTime(g,t);gn.gain.exponentialRampToValueAtTime(.0001,t+d);
+    o.connect(gn).connect(AC.destination);o.start(t);o.stop(t+d);
+  }catch(e){}
+}
+const sfx={
+  paddle:()=>beep(320,.05,'triangle',.10),
+  wall:()=>beep(220,.04,'triangle',.06),
+  brick:c=>beep(520+Math.min(c,12)*45,.07,'square',.07,180),
+  boom:()=>{beep(140,.3,'sawtooth',.16,-90);beep(70,.35,'sine',.2,-30);},
+  power:()=>{beep(660,.09,'sine',.12);setTimeout(()=>beep(990,.12,'sine',.12),70);},
+  lose:()=>beep(300,.4,'sawtooth',.12,-220),
+  level:()=>{[523,659,784,1046].forEach((f,i)=>setTimeout(()=>beep(f,.14,'triangle',.13),i*95));},
+  laser:()=>beep(1250,.06,'square',.05,-700),
+};
+
+/* ---------- state ---------- */
+const COLS=8,BRICK_W=48,BRICK_H=20,GAP=4,TOP=64,LEFT=(W-(COLS*(BRICK_W+GAP)-GAP))/2;
+const ROW_COLORS=['#ff4655','#ff7a45','#ffb02e','#ffd60a','#7ee787','#39c5cf','#58a6ff','#bc8cff'];
+let state='menu'; // menu | ready | play | pause | over
+let score=0,best=+(localStorage.getItem('pecahbata_best')||0),level=1,lives=3,combo=0,shake=0,flash=0,time=0;
+let paddle,balls,bricks,parts,floats,drops,lasers,laserT=0,wideT=0,slowT=0,laserCd=0;
+$('best').textContent='Rekor: '+best;
+$('bestLine').textContent=best?('Rekor terbaikmu: '+best):'';
+
+function patterns(lv){
+  // return array of rows; char: . kosong, 1-3 hp, X baja, B bom
+  const P=[
+    ["11111111","11111111","11111111","11111111","11111111"],
+    ["1.1B1B1.","11111111","22222222","11111111",".111111."],
+    ["22222222","2B1111B2","11111111","33333333","11111111",".1.11.1."],
+    ["X111111X","11122111","1B1221B1","11122111","22222222","11111111"],
+    ["33333333","3B2222B3","22222222","2X1111X2","11111111","11111111",".111111."],
+    ["11111111","1X2222X1","12B22B21","12222221","1X2222X1","11111111","22222222"],
+  ];
+  return P[(lv-1)%P.length];
+}
+function buildLevel(lv){
+  bricks=[];
+  patterns(lv).forEach((row,r)=>{
+    [...row].forEach((ch,c)=>{
+      if(ch==='.')return;
+      bricks.push({x:LEFT+c*(BRICK_W+GAP),y:TOP+r*(BRICK_H+GAP),w:BRICK_W,h:BRICK_H,
+        hp:ch==='X'?Infinity:ch==='B'?1:+ch,maxhp:ch==='X'?Infinity:ch==='B'?1:+ch,
+        type:ch==='X'?'steel':ch==='B'?'bomb':'normal',row:r,alive:true,pop:0});
+    });
+  });
+}
+function resetBall(stick=true){
+  balls=[{x:paddle.x,y:paddle.y-14,vx:0,vy:0,r:7,trail:[],stuck:stick}];
+}
+function newGame(){
+  score=0;level=1;lives=3;combo=0;
+  paddle={x:W/2,y:H-42,w:92,h:14,baseW:92,targetX:W/2};
+  parts=[];floats=[];drops=[];lasers=[];laserT=wideT=slowT=0;
+  buildLevel(level);resetBall();state='ready';syncHud();
+}
+function nextLevel(){
+  level++;sfx.level();combo=0;drops=[];lasers=[];laserT=wideT=slowT=0;
+  paddle.w=paddle.baseW;buildLevel(level);resetBall();state='ready';syncHud();
+  addFloat(W/2,H/2-40,'LEVEL '+level,'#ffd60a',30);
+}
+function syncHud(){
+  $('score').textContent=score;$('level').textContent=level;
+  $('lives').textContent='❤️'.repeat(Math.max(0,lives))||'—';
+  if(score>best){best=score;localStorage.setItem('pecahbata_best',best);$('best').textContent='Rekor: '+best;}
+}
+function addFloat(x,y,txt,color='#fff',size=15){floats.push({x,y,txt,color,size,life:1});}
+function burst(x,y,color,n=14,sp=190){
+  for(let i=0;i<n;i++){const a=rand(0,Math.PI*2),v=rand(sp*.25,sp);
+    parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-40,life:rand(.35,.8),max:.8,color,r:rand(1.6,3.6)});}
+}
+function ballSpeed(){return (365+level*24)*(slowT>0?.68:1);}
+
+/* ---------- input ---------- */
+function toGame(e){
+  const r=cv.getBoundingClientRect();
+  const cx=(e.touches?e.touches[0].clientX:e.clientX)-r.left;
+  return cx/scale;
+}
+let dragging=false;
+cv.addEventListener('pointerdown',e=>{
+  dragging=true;cv.setPointerCapture(e.pointerId);
+  if(paddle)paddle.targetX=clamp(toGame(e),paddle.w/2,W-paddle.w/2);
+  launch();
+});
+cv.addEventListener('pointermove',e=>{
+  if(!dragging&&e.pointerType==='mouse'&&state!=='play'&&state!=='ready')return;
+  if(paddle&&(dragging||e.pointerType==='mouse'))
+    paddle.targetX=clamp(toGame(e),paddle.w/2,W-paddle.w/2);
+});
+addEventListener('pointerup',()=>dragging=false);
+const keys={};
+addEventListener('keydown',e=>{
+  keys[e.key]=true;
+  if(e.key===' '){e.preventDefault();launch();}
+  if(e.key==='p'||e.key==='P')togglePause();
+});
+addEventListener('keyup',e=>keys[e.key]=false);
+function launch(){
+  if(state==='ready'){
+    state='play';
+    balls.forEach(b=>{if(b.stuck){b.stuck=false;const a=rand(-.45,-.2)*(Math.random()<.5?-1:1)-Math.PI/2;
+      b.vx=Math.cos(a)*ballSpeed();b.vy=Math.sin(a)*ballSpeed();}});
+    beep(440,.08,'triangle',.1,220);
+  }
+}
+$('playBtn').onclick=()=>{$('ov').classList.add('hide');newGame();};
+function togglePause(){
+  if(state==='play'||state==='ready'){state='pause';showOv('Jeda ⏸','Istirahat dulu. Bola menunggumu.','▶ Lanjut');}
+  else if(state==='pause'){$('ov').classList.add('hide');state=balls.some(b=>b.stuck)?'ready':'play';}
+}
+$('pauseBtn').onclick=togglePause;
+$('soundBtn').onclick=e=>{muted=!muted;e.target.textContent=muted?'🔇':'🔊';};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&(state==='play'))togglePause();});
+function showOv(title,text,btn){
+  $('ovTitle').textContent=title;$('ovText').textContent=text;$('playBtn').textContent=btn;
+  $('bestLine').textContent='Rekor terbaikmu: '+best;
+  $('ov').classList.remove('hide');
+}
+function gameOver(){
+  state='over';sfx.lose();shake=14;
+  showOv('Tamat! 🐱','Skor akhir '+score+' · sampai level '+level+'. '+(score>=best&&score>0?'Rekor baru, keren!':'Coba lagi, pecahkan lebih banyak!'),'↻ Main Lagi');
+}
+
+/* ---------- gameplay ---------- */
+function dropPower(x,y){
+  if(Math.random()>.24)return;
+  const kinds=['wide','multi','laser','slow','life'];
+  const kind=kinds[Math.floor(Math.random()*kinds.length)];
+  drops.push({x,y,vy:150,kind,r:13,spin:rand(0,6)});
+}
+const POWER_STYLE={wide:['↔','#39c5cf'],multi:['✦','#bc8cff'],laser:['🔫','#ff4655'],slow:['🐌','#7ee787'],life:['❤️','#ff7a9e']};
+function applyPower(kind){
+  sfx.power();
+  if(kind==='wide'){wideT=12;paddle.w=142;addFloat(paddle.x,paddle.y-34,'PAPAN LEBAR!','#39c5cf',17);}
+  if(kind==='slow'){slowT=9;addFloat(paddle.x,paddle.y-34,'BOLA LAMBAT','#7ee787',17);}
+  if(kind==='laser'){laserT=10;addFloat(paddle.x,paddle.y-34,'LASER!','#ff4655',17);}
+  if(kind==='life'){lives=Math.min(5,lives+1);addFloat(paddle.x,paddle.y-34,'+1 NYAWA','#ff7a9e',17);}
+  if(kind==='multi'){
+    const src=balls.filter(b=>!b.stuck);
+    src.slice(0,2).forEach(b=>{
+      [-.5,.5].forEach(da=>{
+        const sp=Math.hypot(b.vx,b.vy),a=Math.atan2(b.vy,b.vx)+da;
+        balls.push({x:b.x,y:b.y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,r:7,trail:[],stuck:false});
+      });
+    });
+    addFloat(paddle.x,paddle.y-34,'BOLA ×3!','#bc8cff',17);
+  }
+  syncHud();
+}
+function destroyBrick(b,byExplosion=false){
+  if(!b.alive)return;
+  b.alive=false;
+  const col=b.type==='bomb'?'#ffb02e':ROW_COLORS[b.row%ROW_COLORS.length];
+  burst(b.x+b.w/2,b.y+b.h/2,col,b.type==='bomb'?30:15,b.type==='bomb'?300:200);
+  combo++;
+  const pts=(b.type==='bomb'?30:10*b.maxhp)*(1+Math.floor(combo/6));
+  score+=pts;
+  addFloat(b.x+b.w/2,b.y,'+'+pts,combo>=6?'#ffd60a':'#fff',combo>=6?17:13);
+  if(combo>0&&combo%10===0)addFloat(W/2,150,'KOMBO ×'+combo+'! 🔥','#ffd60a',22);
+  dropPower(b.x+b.w/2,b.y+b.h/2);
+  if(b.type==='bomb'&&!byExplosion){
+    sfx.boom();shake=Math.max(shake,9);flash=.35;
+    bricks.filter(o=>o.alive&&o.type!=='steel'&&
+      Math.abs(o.x-b.x)<=BRICK_W+GAP+2&&Math.abs(o.y-b.y)<=BRICK_H+GAP+2)
+      .forEach(o=>destroyBrick(o,true));
+  }
+  syncHud();
+  if(bricks.every(o=>!o.alive||o.type==='steel'))setTimeout(()=>{if(state==='play'||state==='ready')nextLevel();},350);
+}
+function hitBrick(b){
+  if(b.type==='steel'){sfx.wall();burst(b.x+b.w/2,b.y+b.h,'#aab',5,90);return;}
+  b.hp--;b.pop=1;
+  if(b.hp<=0)destroyBrick(b);else sfx.brick(combo);
+}
+
+function update(dt){
+  time+=dt;
+  if(shake>0)shake=Math.max(0,shake-dt*34);
+  if(flash>0)flash=Math.max(0,flash-dt*1.6);
+  parts=parts.filter(p=>{p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=520*dt;return p.life>0;});
+  floats=floats.filter(f=>{f.life-=dt*.85;f.y-=34*dt;return f.life>0;});
+  bricks&&bricks.forEach(b=>{if(b.pop>0)b.pop=Math.max(0,b.pop-dt*6);});
+  if(state!=='play'&&state!=='ready')return;
+
+  // paddle
+  const ks=560*dt;
+  if(keys['ArrowLeft']||keys['a'])paddle.targetX-=ks;
+  if(keys['ArrowRight']||keys['d'])paddle.targetX+=ks;
+  paddle.targetX=clamp(paddle.targetX,paddle.w/2,W-paddle.w/2);
+  paddle.x+=(paddle.targetX-paddle.x)*Math.min(1,dt*26);
+
+  if(wideT>0){wideT-=dt;if(wideT<=0)paddle.w=paddle.baseW;}
+  if(slowT>0)slowT-=dt;
+  if(laserT>0){
+    laserT-=dt;laserCd-=dt;
+    if(laserCd<=0&&state==='play'){laserCd=.24;sfx.laser();
+      lasers.push({x:paddle.x-paddle.w/2+8,y:paddle.y-8,vy:-620});
+      lasers.push({x:paddle.x+paddle.w/2-8,y:paddle.y-8,vy:-620});}
+  }
+  lasers=lasers.filter(l=>{
+    l.y+=l.vy*dt;
+    const b=bricks.find(o=>o.alive&&l.x>o.x&&l.x<o.x+o.w&&l.y>o.y&&l.y<o.y+o.h);
+    if(b){hitBrick(b);return false;}
+    return l.y>-10;
+  });
+
+  // drops
+  drops=drops.filter(d=>{
+    d.y+=d.vy*dt;d.spin+=dt*4;
+    if(d.y>paddle.y-16&&d.y<paddle.y+16&&Math.abs(d.x-paddle.x)<paddle.w/2+12){
+      applyPower(d.kind);return false;}
+    return d.y<H+20;
+  });
+
+  // balls (substeps biar tidak tembus bata)
+  const steps=3,sdt=dt/steps;
+  for(let s=0;s<steps;s++){
+    balls.forEach(ball=>{
+      if(ball.stuck){ball.x=paddle.x;ball.y=paddle.y-14;return;}
+      // jaga kecepatan target (level naik / lambat)
+      const sp=Math.hypot(ball.vx,ball.vy),tgt=ballSpeed();
+      if(sp>0){const k=1+(tgt/sp-1)*Math.min(1,sdt*2.2);ball.vx*=k;ball.vy*=k;}
+      ball.x+=ball.vx*sdt;ball.y+=ball.vy*sdt;
+      if(ball.x<ball.r){ball.x=ball.r;ball.vx=Math.abs(ball.vx);sfx.wall();}
+      if(ball.x>W-ball.r){ball.x=W-ball.r;ball.vx=-Math.abs(ball.vx);sfx.wall();}
+      if(ball.y<ball.r+34){ball.y=ball.r+34;ball.vy=Math.abs(ball.vy);sfx.wall();}
+      // paddle
+      if(ball.vy>0&&ball.y+ball.r>=paddle.y-4&&ball.y-ball.r<paddle.y+12&&
+         Math.abs(ball.x-paddle.x)<=paddle.w/2+ball.r){
+        const rel=clamp((ball.x-paddle.x)/(paddle.w/2),-1,1);
+        const ang=-Math.PI/2+rel*1.08,sp2=ballSpeed();
+        ball.vx=Math.cos(ang)*sp2;ball.vy=Math.sin(ang)*sp2;
+        ball.y=paddle.y-4-ball.r;combo=0;sfx.paddle();
+        burst(ball.x,paddle.y-6,'#ffd60a',5,110);
+      }
+      // bricks
+      for(const b of bricks){
+        if(!b.alive)continue;
+        const nx=clamp(ball.x,b.x,b.x+b.w),ny=clamp(ball.y,b.y,b.y+b.h);
+        const dx=ball.x-nx,dy=ball.y-ny;
+        if(dx*dx+dy*dy<ball.r*ball.r){
+          const overlapL=ball.x+ball.r-b.x,overlapR=b.x+b.w-(ball.x-ball.r);
+          const overlapT=ball.y+ball.r-b.y,overlapB=b.y+b.h-(ball.y-ball.r);
+          const minOv=Math.min(overlapL,overlapR,overlapT,overlapB);
+          if(minOv===overlapT){ball.y=b.y-ball.r;ball.vy=-Math.abs(ball.vy);}
+          else if(minOv===overlapB){ball.y=b.y+b.h+ball.r;ball.vy=Math.abs(ball.vy);}
+          else if(minOv===overlapL){ball.x=b.x-ball.r;ball.vx=-Math.abs(ball.vx);}
+          else{ball.x=b.x+b.w+ball.r;ball.vx=Math.abs(ball.vx);}
+          hitBrick(b);
+          break;
+        }
+      }
+    });
+  }
+  balls.forEach(ball=>{
+    ball.trail.push({x:ball.x,y:ball.y});
+    if(ball.trail.length>12)ball.trail.shift();
+  });
+  const before=balls.length;
+  balls=balls.filter(b=>b.y<H+24);
+  if(balls.length===0&&state==='play'){
+    lives--;combo=0;syncHud();
+    if(lives<=0){gameOver();}
+    else{sfx.lose();shake=10;addFloat(W/2,H/2,'Bola lolos! Sisa nyawa '+lives,'#ff7a9e',19);resetBall();state='ready';}
+  }else if(balls.length<before){/* bola lain masih hidup */}
+}
+
+/* ---------- draw ---------- */
+function rr(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);}
+function draw(){
+  ctx.setTransform(scale*dpr,0,0,scale*dpr,0,0);
+  ctx.clearRect(0,0,W,H);
+  if(shake>0)ctx.translate(rand(-shake,shake),rand(-shake,shake));
+  // bintang latar halus
+  ctx.fillStyle='rgba(255,255,255,.16)';
+  for(let i=0;i<36;i++){const x=(i*97)%W,y=(i*61)%H;
+    ctx.globalAlpha=.10+.10*Math.sin(time*1.4+i);ctx.fillRect(x,y,1.6,1.6);}
+  ctx.globalAlpha=1;
+  // garis atas
+  ctx.fillStyle='#232329';ctx.fillRect(0,33,W,1);
+  if(combo>=3&&state==='play'){
+    ctx.font='800 13px system-ui';ctx.textAlign='center';ctx.fillStyle='#ffd60a';
+    ctx.fillText('🔥 KOMBO '+combo,W/2,22);
+  }
+  // bata
+  bricks&&bricks.forEach(b=>{
+    if(!b.alive)return;
+    const pop=1+b.pop*.10,cx=b.x+b.w/2,cy=b.y+b.h/2;
+    ctx.save();ctx.translate(cx,cy);ctx.scale(pop,pop);ctx.translate(-cx,-cy);
+    let col;
+    if(b.type==='steel')col='#565d66';
+    else if(b.type==='bomb')col='#ff8c1a';
+    else col=ROW_COLORS[b.row%ROW_COLORS.length];
+    ctx.globalAlpha=b.type==='normal'&&b.maxhp>1?(.55+.45*b.hp/b.maxhp):1;
+    const g=ctx.createLinearGradient(0,b.y,0,b.y+b.h);
+    g.addColorStop(0,col);g.addColorStop(1,shade(col,-38));
+    ctx.fillStyle=g;rr(b.x,b.y,b.w,b.h,5);ctx.fill();
+    ctx.globalAlpha=.35;ctx.fillStyle='#fff';rr(b.x+3,b.y+2.5,b.w-6,5,2.5);ctx.fill();ctx.globalAlpha=1;
+    ctx.font='13px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+    if(b.type==='bomb')ctx.fillText('💣',cx,cy+1);
+    else if(b.type==='steel')ctx.fillText('✕',cx,cy+1);
+    else if(b.hp>1){ctx.fillStyle='rgba(0,0,0,.55)';ctx.font='800 12px system-ui';ctx.fillText(b.hp,cx,cy+1);}
+    ctx.restore();
+  });
+  // laser
+  ctx.fillStyle='#ff4655';ctx.shadowColor='#ff4655';ctx.shadowBlur=9;
+  lasers&&lasers.forEach(l=>{rr(l.x-2,l.y-11,4,13,2);ctx.fill();});
+  ctx.shadowBlur=0;
+  // power-up jatuh
+  drops&&drops.forEach(d=>{
+    const[icon,col]=POWER_STYLE[d.kind];
+    ctx.save();ctx.translate(d.x,d.y);
+    ctx.shadowColor=col;ctx.shadowBlur=13;
+    ctx.fillStyle='#15151a';ctx.strokeStyle=col;ctx.lineWidth=2;
+    ctx.beginPath();ctx.arc(0,0,d.r,0,Math.PI*2);ctx.fill();ctx.stroke();
+    ctx.shadowBlur=0;ctx.font='13px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillStyle='#fff';ctx.fillText(icon,0,1);
+    ctx.restore();
+  });
+  // papan kucing
+  if(paddle){
+    const px=paddle.x-paddle.w/2,py=paddle.y;
+    ctx.shadowColor='rgba(255,70,85,.55)';ctx.shadowBlur=16;
+    const g=ctx.createLinearGradient(px,0,px+paddle.w,0);
+    g.addColorStop(0,'#ff4655');g.addColorStop(.5,'#ff7a45');g.addColorStop(1,'#ff4655');
+    ctx.fillStyle=g;rr(px,py,paddle.w,paddle.h,8);ctx.fill();
+    ctx.shadowBlur=0;
+    ctx.font='19px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText('🐱',paddle.x,py+paddle.h/2+1);
+    if(laserT>0){ctx.fillStyle='#2c2c33';
+      rr(px+3,py-7,10,8,2);ctx.fill();rr(px+paddle.w-13,py-7,10,8,2);ctx.fill();}
+  }
+  // bola + jejak
+  balls&&balls.forEach(ball=>{
+    ball.trail.forEach((t,i)=>{
+      ctx.globalAlpha=i/ball.trail.length*.30;ctx.fillStyle='#ffd60a';
+      ctx.beginPath();ctx.arc(t.x,t.y,ball.r*(i/ball.trail.length)*.85,0,Math.PI*2);ctx.fill();});
+    ctx.globalAlpha=1;ctx.shadowColor='#ffd60a';ctx.shadowBlur=16;
+    const g=ctx.createRadialGradient(ball.x-2,ball.y-2,1,ball.x,ball.y,ball.r+1);
+    g.addColorStop(0,'#fff8d6');g.addColorStop(.55,'#ffd60a');g.addColorStop(1,'#ff9f1a');
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(ball.x,ball.y,ball.r,0,Math.PI*2);ctx.fill();
+    ctx.shadowBlur=0;
+  });
+  if(state==='ready'){
+    ctx.font='700 15px system-ui';ctx.textAlign='center';
+    ctx.fillStyle='rgba(255,255,255,'+(.55+.4*Math.sin(time*5))+')';
+    ctx.fillText('Ketuk layar untuk meluncurkan bola!',W/2,H-96);
+  }
+  // partikel & teks melayang
+  parts&&parts.forEach(p=>{ctx.globalAlpha=Math.max(0,p.life/p.max);ctx.fillStyle=p.color;
+    ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();});
+  ctx.globalAlpha=1;
+  floats&&floats.forEach(f=>{ctx.globalAlpha=Math.max(0,f.life);
+    ctx.font='800 '+f.size+'px system-ui';ctx.textAlign='center';ctx.fillStyle=f.color;
+    ctx.fillText(f.txt,f.x,f.y);});
+  ctx.globalAlpha=1;
+  if(flash>0){ctx.fillStyle='rgba(255,140,26,'+flash*.5+')';ctx.fillRect(0,0,W,H);}
+}
+function shade(hex,amt){
+  const n=parseInt(hex.slice(1),16);
+  const r=clamp((n>>16)+amt,0,255),g=clamp((n>>8&255)+amt,0,255),b=clamp((n&255)+amt,0,255);
+  return '#'+((r<<16)|(g<<8)|b).toString(16).padStart(6,'0');
+}
+
+/* init demo di belakang overlay */
+paddle={x:W/2,y:H-42,w:92,h:14,baseW:92,targetX:W/2};
+parts=[];floats=[];drops=[];lasers=[];buildLevel(1);resetBall();
+resize();requestAnimationFrame(()=>{resize();});
+let last=performance.now();
+function loop(now){
+  const dt=Math.min(.033,(now-last)/1000);last=now;
+  update(dt);draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
